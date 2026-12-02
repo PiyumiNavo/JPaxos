@@ -23,17 +23,18 @@ import lsr.common.PID;
 
 /**
  * Availability probe. Each stream (write, read_linearizable) issues one request
- * every <code>--interval-ms</code> regardless of replies, from a pool of 64
- * sessions with at most one outstanding request each. A failed or timed-out
+ * every <code>--interval-ms</code> regardless of replies, from a pool of
+ * <code>max(64, ceil(2 * (1000/interval_ms) * timeout_ms/1000) + 16)</code> sessions
+ * (or <code>--pool N</code>) with at most one outstanding request each. A failed or timed-out
  * session is closed and replaced by a fresh one (new handshake); the stream's
  * target replica then advances round-robin ("failover" mode). Results go to a
  * CSV, one row per request.
  * <p>
  * Usage: <code>--config paxos.properties --out probe.csv --duration-s N
- * [--interval-ms 10] [--timeout-ms 1000] [--streams write,read_linearizable]</code>
+ * [--interval-ms 10] [--timeout-ms 1000] [--pool N] [--streams write,read_linearizable]</code>
  */
 public final class Probe {
-    static final int POOL_SIZE = 64;
+    static final int MIN_POOL_SIZE = 64;
     static final String HEADER = "request_id,request_type,target_endpoint,client_mode,"
                                  + "send_ts_mono_ns,send_ts_wall,recv_ts_mono_ns,latency_ms,"
                                  + "status,error_type,served_by_member_id,raft_term";
@@ -43,6 +44,7 @@ public final class Probe {
     private final long timeoutMs;
     private final long intervalMs;
     private final long durationNs;
+    private final int poolSize;
     private final AtomicLong requestIds = new AtomicLong();
     private final AtomicLong lastAckedWrite = new AtomicLong(0);
     private final ExecutorService pool = Executors.newCachedThreadPool(r -> {
@@ -54,13 +56,21 @@ public final class Probe {
     private final long anchorMonoNs = System.nanoTime();
     private final long anchorWallNs = System.currentTimeMillis() * 1_000_000L;
 
+    /** Sessions per stream: enough for 2x the requests in flight at the timeout, plus 16. */
+    static int defaultPoolSize(long intervalMs, long timeoutMs) {
+        double perSec = 1000.0 / Math.max(1, intervalMs);
+        int need = (int) Math.ceil(2 * perSec * timeoutMs / 1000.0) + 16;
+        return Math.max(MIN_POOL_SIZE, need);
+    }
+
     private Probe(List<PID> replicas, BufferedWriter csv, long timeoutMs, long intervalMs,
-                  long durationSec) {
+                  long durationSec, int poolSize) {
         this.replicas = replicas;
         this.csv = csv;
         this.timeoutMs = timeoutMs;
         this.intervalMs = intervalMs;
         this.durationNs = durationSec * 1_000_000_000L;
+        this.poolSize = poolSize;
     }
 
     public static void main(String[] argv) throws Exception {
@@ -72,8 +82,15 @@ public final class Probe {
                 new OutputStreamWriter(new FileOutputStream(a.str("out")), StandardCharsets.UTF_8))) {
             csv.write(HEADER);
             csv.write('\n');
-            Probe p = new Probe(replicas, csv, a.num("timeout-ms", 1000), a.num("interval-ms", 10),
-                    a.num("duration-s", 60));
+            long timeoutMs = a.num("timeout-ms", 1000);
+            long intervalMs = a.num("interval-ms", 10);
+            int poolSize = a.has("pool") ? (int) a.num("pool", MIN_POOL_SIZE)
+                                         : defaultPoolSize(intervalMs, timeoutMs);
+            System.err.println("Probe: pool=" + poolSize + " sessions per stream (interval-ms="
+                               + intervalMs + ", timeout-ms=" + timeoutMs
+                               + (a.has("pool") ? ", --pool override)" : ")"));
+            Probe p = new Probe(replicas, csv, timeoutMs, intervalMs, a.num("duration-s", 60),
+                    poolSize);
             p.run(streams);
         }
     }
@@ -119,7 +136,7 @@ public final class Probe {
             this.type = type;
             // spread the streams over replicas initially
             this.target = new ExpClient.Target(streamIdx, replicas.size());
-            for (int i = 0; i < POOL_SIZE; i++) {
+            for (int i = 0; i < poolSize; i++) {
                 ExpClient c = new ExpClient(replicas, target);
                 sessions.add(c);
                 idle.add(c);

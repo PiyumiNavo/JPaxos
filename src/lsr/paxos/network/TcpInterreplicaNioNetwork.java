@@ -223,13 +223,13 @@ public class TcpInterreplicaNioNetwork extends Network implements Runnable {
                 if (liveConnectionKeys[id] == null || !liveConnectionKeys[id].isValid())
                     continue;
 
-                boolean writeWanted = 0 == (liveConnectionKeys[id].interestOps() &
-                                            SelectionKey.OP_WRITE);
-                boolean writeFired = 0 == (liveConnectionKeys[id].readyOps() &
-                                           SelectionKey.OP_WRITE);
+                SelectionKey key = liveConnectionKeys[id];
+                boolean waitingForWritable = (key.interestOps() & SelectionKey.OP_WRITE) != 0;
 
-                // cannot write yet
-                if (writeWanted && !writeFired)
+                // HeirPaxos exp: upstream condition was inverted and used stale
+                // readyOps (write stall until peer sends)
+                if (waitingForWritable &&
+                    !(selector.selectedKeys().contains(key) && key.isWritable()))
                     continue;
 
                 handleWrite(id);

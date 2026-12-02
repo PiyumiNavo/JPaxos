@@ -87,10 +87,17 @@ public final class Load {
         ExpArgs a = new ExpArgs(argv);
         Configuration conf = new Configuration(a.str("config"));
         final List<PID> replicas = conf.getProcesses();
-        final int clients = (int) a.num("clients", 16);
+        final long timeoutMs = a.num("timeout-ms", 2000);
+        final double rateForPool = a.dbl("rate", 100);
+        // Sessions = --pool N, else --clients (default 16; the harness sets it per cell). The Probe rule
+        // max(64, ceil(2*R*T/1000)+16) is only logged here: with Load's 5 s timeout it would ask for
+        // 1000+ sessions at R=100 and 10000+ at R=1000, and Load is closed-loop (concurrency = sessions).
+        final int ruleSessions = Math.max(64, (int) Math.ceil(2 * rateForPool * timeoutMs / 1000.0) + 16);
+        final int clients = a.has("pool") ? (int) a.num("pool", 16) : (int) a.num("clients", 16);
+        System.err.println("Load: sessions=" + clients + " (rule max(64,ceil(2*R*T/1000)+16)=" + ruleSessions
+                           + " for rate=" + rateForPool + " timeout-ms=" + timeoutMs + ")");
         final int keySize = (int) a.num("key-size", 16);
         final int valSize = (int) a.num("val-size", 256);
-        final long timeoutMs = a.num("timeout-ms", 2000);
 
         if (a.has("preload")) {
             preload(replicas, clients, (int) a.num("preload", 0), keySize, valSize, timeoutMs);
