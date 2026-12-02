@@ -29,6 +29,7 @@ import org.slf4j.LoggerFactory;
 
 import lsr.common.KillOnExceptionHandler;
 import lsr.common.PID;
+import lsr.exp.ExpLog;
 import lsr.paxos.messages.Message;
 import lsr.paxos.messages.MessageFactory;
 
@@ -374,6 +375,9 @@ public class TcpInterreplicaNioNetwork extends Network implements Runnable {
             selector.selectedKeys().remove(sc.keyFor(selector));
 
         boolean issueReconnect = false;
+
+        if (ExpLog.enabled())
+            ExpLog.event("PEER_CLOSED", "peer", id);
 
         // erase that connection
         if (sc == myAtteptToConnect[id]) {

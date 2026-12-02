@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import lsr.common.CrashModel;
+import lsr.exp.ExpLog;
 import lsr.paxos.ActiveRetransmitter;
 import lsr.paxos.EpochPrepareRetransmitter;
 import lsr.paxos.PrepareRetransmitter;
@@ -135,6 +136,9 @@ public class ProposerImpl implements Proposer {
     private void startPreparingThisView() {
 
         logger.info(processDescriptor.logMark_Benchmark, "Preparing view: {}", storage.getView());
+        if (ExpLog.enabled())
+            ExpLog.event("PREPARE_START", "view", storage.getView(), "firstUncommitted",
+                    storage.getFirstUncommitted());
 
         OnLeaderElectionResultTask batcherTask = paxos.getBatcher().preparingNewView();
         if (batcherTask != null)
@@ -281,6 +285,8 @@ public class ProposerImpl implements Proposer {
 
         // Send a proposal for all instances that were not decided.
         Log log = storage.getLog();
+        int expReproposed = 0;
+        int expNoops = 0;
         for (int i = storage.getFirstUncommitted(); i < log.getNextId(); i++) {
             ConsensusInstance instance = log.getInstance(i);
             assert instance != null;
@@ -297,6 +303,7 @@ public class ProposerImpl implements Proposer {
                     instance.updateStateFromPropose(processDescriptor.localId, storage.getView(),
                             instance.getValue());
                     continueProposal(instance);
+                    expReproposed++;
                     break;
                 case RESET:
                     // as above, but we missed some proposal and got an accept,
@@ -305,17 +312,24 @@ public class ProposerImpl implements Proposer {
                     instance.updateStateFromPropose(processDescriptor.localId, storage.getView(),
                             instance.getValue());
                     continueProposal(instance);
+                    expReproposed++;
                     break;
                 case UNKNOWN:
                     assert instance.getValue() == null : "Unknow instance has value";
                     logger.warn("No value locked for instance {}: proposing no-op", i);
                     fillWithNoOperation(instance);
+                    expNoops++;
                     break;
 
                 default:
                     assert false;
             }
         }
+
+        if (ExpLog.enabled())
+            ExpLog.event("VIEW_PREPARED", "view", storage.getView(), "firstUncommitted",
+                    storage.getFirstUncommitted(), "nextId", log.getNextId(), "reproposed",
+                    expReproposed, "noops", expNoops);
 
         paxos.onViewPrepared(log.getNextId());
 

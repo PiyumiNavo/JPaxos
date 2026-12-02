@@ -20,6 +20,7 @@ import lsr.common.MovingAverage;
 import lsr.common.NewSingleThreadDispatcher;
 import lsr.common.Pair;
 import lsr.common.Range;
+import lsr.exp.ExpLog;
 import lsr.paxos.CatchUpListener;
 import lsr.paxos.Snapshot;
 import lsr.paxos.SnapshotProvider;
@@ -123,6 +124,10 @@ public class CatchUp {
 
             logger.info("Starting normal catchup");
 
+            if (ExpLog.enabled())
+                ExpLog.event("CATCHUP_START", "firstUncommitted", storage.getFirstUncommitted(),
+                        "nextId", storage.getLog().getNextId());
+
             if (logger.isWarnEnabled(processDescriptor.logMark_Benchmark2019))
                 logger.warn(processDescriptor.logMark_Benchmark2019, "CB");
 
@@ -139,6 +144,10 @@ public class CatchUp {
             paxosDispatcher.remove(catchUpTask);
             catchUpTask = null;
         }
+
+        if (ExpLog.enabled())
+            ExpLog.event("CATCHUP_END", "firstUncommitted", storage.getFirstUncommitted(),
+                    "nextId", storage.getLog().getNextId());
 
         if (logger.isWarnEnabled(processDescriptor.logMark_Benchmark2019))
             logger.warn(processDescriptor.logMark_Benchmark2019, "CE");

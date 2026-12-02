@@ -59,10 +59,15 @@ public class FullSSDiscWriterTest {
 
     @Test
     public void shouldGetNextLogNumber() throws IOException {
-        String[] s = new String[] {"sync.0.log", "invalid", "sync.2.log", "sync.1.log"};
+        // getLastLogNumber() is private now; check its effect: a new writer
+        // opens the log stream numbered one above the highest existing one.
+        writer.close();
+        for (String name : new String[] {"sync.2.log", "invalid", "sync.1.log"})
+            new FileOutputStream(directoryPath + "/" + name).close();
 
-        int lastLogNumber = writer.getLastLogNumber(s);
-        assertEquals(lastLogNumber, 2);
+        writer = new FullSSDiscWriter(directoryPath);
+
+        assertEquals(true, new java.io.File(directoryPath + "/sync.3.log").exists());
     }
 
     @Test

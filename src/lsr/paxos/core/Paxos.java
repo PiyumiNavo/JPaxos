@@ -17,6 +17,7 @@ import lsr.common.CrashModel;
 import lsr.common.KillOnExceptionHandler;
 import lsr.common.NewSingleThreadDispatcher;
 import lsr.common.RequestType;
+import lsr.exp.ExpLog;
 import lsr.paxos.ActiveFailureDetector;
 import lsr.paxos.Batcher;
 import lsr.paxos.FailureDetector;
@@ -306,6 +307,12 @@ public class Paxos implements FailureDetector.FailureDetectorListener {
 
         ci.setDecided();
 
+        if (expFirstDecideView >= 0 && isLeader() && expFirstDecideView == storage.getView()) {
+            expFirstDecideView = -1;
+            if (ExpLog.enabled())
+                ExpLog.event("FIRST_DECIDE", "view", storage.getView(), "instance", instanceId);
+        }
+
         if (logger.isTraceEnabled(processDescriptor.logMark_Benchmark2019nope))
             logger.trace(processDescriptor.logMark_Benchmark2019nope, "ID {}", instanceId);
 
@@ -345,6 +352,10 @@ public class Paxos implements FailureDetector.FailureDetectorListener {
         int oldView = storage.getView();
         assert newView > oldView : "Can't advance to the same or lower view";
 
+        if (ExpLog.enabled())
+            ExpLog.event("VIEW_ADVANCE", "from", oldView, "to", newView, "leader",
+                    processDescriptor.getLeaderOfView(newView));
+
         if (logger.isInfoEnabled()) {
             logger.info("Advancing to view {} from {}, Leader={}", newView, oldView,
                     (newView % processDescriptor.numReplicas));
@@ -366,6 +377,8 @@ public class Paxos implements FailureDetector.FailureDetectorListener {
 
     @Override
     public void suspect(final int view) {
+        if (ExpLog.enabled())
+            ExpLog.event("SUSPECT", "view", view, "leader", processDescriptor.getLeaderOfView(view));
         logger.warn(processDescriptor.logMark_Benchmark, "Suspecting {} on view {}",
                 processDescriptor.getLeaderOfView(view), view);
         // Called by the Failure detector thread. Dispatch to the protocol
@@ -544,7 +557,11 @@ public class Paxos implements FailureDetector.FailureDetectorListener {
         return proposer;
     }
 
+    /** Experiment instrumentation: view in which FIRST_DECIDE is still pending, or -1. */
+    private int expFirstDecideView = -1;
+
     public void onViewPrepared(int nextInstanceId) {
+        expFirstDecideView = storage.getView();
         batcher.resumeBatcher(nextInstanceId);
         if (processDescriptor.redirectClientsFromLeader && requestManager != null) {
             requestManager.setFendOffClients(true);

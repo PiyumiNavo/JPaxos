@@ -18,6 +18,7 @@ import lsr.common.ProcessDescriptor;
 import lsr.common.Reply;
 import lsr.common.RequestId;
 import lsr.common.SingleThreadDispatcher;
+import lsr.exp.ExpLog;
 import lsr.paxos.Batcher;
 import lsr.paxos.Snapshot;
 import lsr.paxos.SnapshotProvider;
@@ -220,6 +221,11 @@ public class Replica {
             default:
                 throw new RuntimeException("Unknown crash model: " + crashModel);
         }
+    }
+
+    /** Experiment instrumentation accessor (read-only use by lsr.exp.ExpStats). */
+    public Paxos getPaxos() {
+        return paxos;
     }
 
     public ReplicaStorage getReplicaStorage() {
@@ -443,6 +449,10 @@ public class Replica {
 
             logger.info(processDescriptor.logMark_Benchmark,
                     "Recovery phase finished. Starting paxos protocol.");
+            if (ExpLog.enabled())
+                ExpLog.event("RECOVERY_DONE", "view", paxos.getStorage().getView(),
+                        "firstUncommitted", paxos.getStorage().getFirstUncommitted(), "nextId",
+                        paxos.getStorage().getLog().getNextId());
             if (logger.isWarnEnabled(processDescriptor.logMark_Benchmark2019))
                 logger.warn(processDescriptor.logMark_Benchmark2019, "REC E");
             paxos.startActivePaxos();

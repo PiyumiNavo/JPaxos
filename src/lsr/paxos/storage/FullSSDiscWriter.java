@@ -26,6 +26,7 @@ import org.slf4j.LoggerFactory;
 
 import lsr.common.CrashModel;
 import lsr.common.ProcessDescriptor;
+import lsr.exp.ExpStats;
 import lsr.paxos.Snapshot;
 
 /**
@@ -147,7 +148,9 @@ public class FullSSDiscWriter implements DiscWriter {
                 if (batchStore != null)
                     batchStore.sync();
                 logStream.flush();
+                long expT0 = ExpStats.fsyncBegin();
                 logStream.getFD().sync();
+                ExpStats.fsyncEnd(expT0);
             } finally {
                 lock.unlock();
             }
@@ -188,7 +191,9 @@ public class FullSSDiscWriter implements DiscWriter {
             viewStream.writeInt(view);
 
             viewStream.flush();
+            long expT0 = ExpStats.fsyncBegin();
             viewStreamFD.sync();
+            ExpStats.fsyncEnd(expT0);
 
             logger.debug("View stream sync'd");
         } catch (IOException e) {
@@ -215,7 +220,9 @@ public class FullSSDiscWriter implements DiscWriter {
             FileOutputStream fos = new FileOutputStream(newSnapshotFileName, false);
             DataOutputStream snapshotStream = new DataOutputStream(fos);
             snapshot.writeTo(snapshotStream);
+            long expT0 = ExpStats.fsyncBegin();
             fos.getFD().sync();
+            ExpStats.fsyncEnd(expT0);
             snapshotStream.close();
 
             newSnapshotBuffer.position(1);

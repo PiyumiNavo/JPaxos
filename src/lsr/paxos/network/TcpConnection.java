@@ -18,6 +18,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 
 import lsr.common.KillOnExceptionHandler;
 import lsr.common.PID;
+import lsr.exp.ExpLog;
 import lsr.paxos.messages.Message;
 import lsr.paxos.messages.MessageFactory;
 
@@ -422,6 +423,8 @@ public class TcpConnection {
                 return;
             if (active)
                 network.removeConnection(peerId, this);
+            if (socket != null && ExpLog.enabled())
+                ExpLog.event("PEER_CLOSED", "peer", peerId);
             closing = true;
             connected = false;
             if (socket != null) {
