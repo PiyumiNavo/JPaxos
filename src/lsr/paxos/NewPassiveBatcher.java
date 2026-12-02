@@ -215,6 +215,12 @@ public class NewPassiveBatcher implements Batcher {
         oldBatcherThread.executeAndWait(new Runnable() {
             @Override
             public void run() {
+                // HeirPaxos exp: reset batch-request state; upstream left it stale across suspend/resume (lost wakeup)
+                if (timeOutTaskF != null)
+                    timeOutTaskF.cancel(false);
+                timeOutTaskF = null;
+                batchRequested = false;
+                instantBatch = false;
                 oldBatcherThread.shutdownNow();
                 logger.info("Suspend batcher");
             }
@@ -225,6 +231,7 @@ public class NewPassiveBatcher implements Batcher {
     public void resumeBatcher(int nextInstanceId) {
         assert paxosDispatcher.amIInDispatcher();
         assert batcherThread == null;
+        assert !batchRequested && timeOutTaskF == null;
         logger.info("Resuming batcher.");
         batcherThread = new SingleThreadDispatcher("Batcher");
         batcherThread.setRejectedExecutionHandler(new RejectedExecutionHandler() {
